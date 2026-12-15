@@ -1,14 +1,6 @@
-# CRS-specific environment only. Supported placeholders are {model},
+# CRS-specific profiles. Supported additional_env placeholders are {model},
 # {llm_host}, and {repo_root}. Every selected CRS is expanded for every model.
 crses:
-  discver:
-    additional_env:
-      DISCVER_LLM_MODEL: "{model}"
-      DISCVER_LLM_URL: "{llm_host}/v1"
-      FUZZ_TIMEOUT: "7000"
-      LIBCRS_PATH: "{repo_root}/oss-crs/libCRS"
-      BUILDX_BAKE_ENTITLEMENTS_FS: "0"
-
   crs-bug-finding-claude-code:
     additional_env:
       ANTHROPIC_MODEL: "{model}"

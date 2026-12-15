@@ -16,7 +16,7 @@ The wrapper assumes one local experiment at a time.
 {
   "llm_host": "http://127.0.0.1:4000",
   "models": ["claude-opus-4-8"],
-  "crses": ["discver", "crs-bug-finding-claude-code"],
+  "crses": ["crs-bug-finding-claude-code"],
   "benchmarks": ["sanity-mock-c-delta-01"],
   "storage": "results"
 }
@@ -29,6 +29,23 @@ CRS-specific environment variables live in `framework/cfg_crs_env.yaml`. Every
 selected CRS is expanded across every selected model. Supported placeholders are
 `{model}`, `{llm_host}`, and `{repo_root}`. To add another CRS, add its canonical
 registry entry, add an `additional_env` mapping, and select its name in `cfg.json`.
+
+Private or machine-local CRS profiles may be placed in the ignored
+`framework/cfg_crs_env.local.yaml`; its `crses` mapping is merged with the tracked
+profiles, and duplicate CRS names are rejected.
+
+A profile may optionally enforce a completion reserve between an environment
+timeout and `runtime.run_timeout`:
+
+```yaml
+crses:
+  custom-crs:
+    additional_env:
+      WORK_TIMEOUT: "7000"
+    run_timeout_reserve:
+      timeout_env: WORK_TIMEOUT
+      minimum_seconds: 3600
+```
 
 ## Run
 

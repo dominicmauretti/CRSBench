@@ -85,70 +85,31 @@ def _experiment_name(data: dict) -> str:
     return name
 
 
-def _retry_llm_settings(
-    data: dict, experiment_yaml: Path
-) -> tuple[str, tuple[str, ...]]:
-    """Read generic wrapper metadata, with a fallback for older DiscVer runs."""
+def _retry_llm_settings(experiment_yaml: Path) -> tuple[str, tuple[str, ...]]:
+    """Read generic wrapper metadata archived with the original run."""
     metadata_path = experiment_yaml.parent / "support" / "framework.json"
-    if metadata_path.is_file():
-        try:
-            metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            raise FrameworkError(
-                f"cannot read retry metadata {metadata_path}: {exc}"
-            ) from exc
-        if not isinstance(metadata, dict):
-            raise FrameworkError(f"retry metadata is not an object: {metadata_path}")
-        host = metadata.get("llm_host")
-        models = metadata.get("models")
-        if (
-            not isinstance(host, str)
-            or not isinstance(models, list)
-            or not all(isinstance(model, str) and model for model in models)
-        ):
-            raise FrameworkError(f"retry metadata is invalid: {metadata_path}")
-        return config.normalize_host(host), tuple(models)
-
-    # Compatibility with archives created before generic wrapper metadata.
-    compose = data.get("crs_compose")
-    if not isinstance(compose, dict) or not compose:
-        raise FrameworkError("retry experiment has no crs_compose services")
-
-    hosts: set[str] = set()
-    models: list[str] = []
-    for service_name, service in compose.items():
-        if service_name == "oss_crs_infra" or not isinstance(service, dict):
-            continue
-        additional_env = service.get("additional_env")
-        if not isinstance(additional_env, dict):
-            continue
-        raw_url = additional_env.get("DISCVER_LLM_URL")
-        raw_model = additional_env.get("DISCVER_LLM_MODEL")
-        if raw_url is None and raw_model is None:
-            continue
-        if not isinstance(raw_url, str) or not raw_url.strip():
-            raise FrameworkError(
-                f"retry CRS {service_name!r} has no valid DISCVER_LLM_URL"
-            )
-        if not isinstance(raw_model, str) or not raw_model.strip():
-            raise FrameworkError(
-                f"retry CRS {service_name!r} has no valid DISCVER_LLM_MODEL"
-            )
-        hosts.add(config.normalize_host(raw_url))
-        model = raw_model.strip()
-        if model not in models:
-            models.append(model)
-
-    if not hosts or not models:
+    if not metadata_path.is_file():
         raise FrameworkError(
-            "retry experiment does not record DISCVER_LLM_URL and "
-            "DISCVER_LLM_MODEL in crs_compose.additional_env"
+            f"retry metadata does not exist: {metadata_path}; only runs archived "
+            "by the current framework wrapper can be retried"
         )
-    if len(hosts) != 1:
+    try:
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
         raise FrameworkError(
-            f"retry experiment records multiple DISCVER LLM endpoints: {sorted(hosts)}"
-        )
-    return next(iter(hosts)), tuple(models)
+            f"cannot read retry metadata {metadata_path}: {exc}"
+        ) from exc
+    if not isinstance(metadata, dict):
+        raise FrameworkError(f"retry metadata is not an object: {metadata_path}")
+    host = metadata.get("llm_host")
+    models = metadata.get("models")
+    if (
+        not isinstance(host, str)
+        or not isinstance(models, list)
+        or not all(isinstance(model, str) and model for model in models)
+    ):
+        raise FrameworkError(f"retry metadata is invalid: {metadata_path}")
+    return config.normalize_host(host), tuple(models)
 
 
 def _restore_support_file(
@@ -228,7 +189,7 @@ def retry_stages(cfg: config.RunnerConfig, retry_path: Path, manifest: Manifest)
     experiment_yaml = retry_path.expanduser().resolve()
     data = experiment.load_experiment(experiment_yaml)
     experiment_name = _experiment_name(data)
-    llm_host, llm_models = _retry_llm_settings(data, experiment_yaml)
+    llm_host, llm_models = _retry_llm_settings(experiment_yaml)
     storage = data.get("storage")
     runtime = data.get("runtime")
     experiment_filestore = (

@@ -30,8 +30,18 @@ from pathlib import Path
 
 FRAMEWORK_DIR = Path(__file__).resolve().parent
 REPO_ROOT = FRAMEWORK_DIR.parent
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
+
+# Prefer the normal repository package layout, but also support the temporary
+# ``framework/crsbench`` layout used while core files are moved for scoped edits.
+# This must run before importing framework.services because shutdown imports
+# ``crsbench.distributed.worker`` dynamically.
+CRSBENCH_PACKAGE_ROOT = (
+    REPO_ROOT if (REPO_ROOT / "crsbench" / "__init__.py").is_file() else FRAMEWORK_DIR
+)
+for import_root in (REPO_ROOT, CRSBENCH_PACKAGE_ROOT):
+    import_root_text = str(import_root)
+    if import_root_text not in sys.path:
+        sys.path.insert(0, import_root_text)
 
 from framework import (  # noqa: E402
     benchmarks,
@@ -43,9 +53,18 @@ from framework import (  # noqa: E402
     services,
 )
 from framework.cleanup import Manifest  # noqa: E402
+from framework.compaction import compact_terminal_trials  # noqa: E402
 from framework.errors import FrameworkError  # noqa: E402
 
 log = logging.getLogger("framework")
+MERGED_RESULT_NAMES = {
+    ".success",
+    ".fail",
+    ".verification-undrained.json",
+    "metadata.json",
+    "llm-usage.json",
+    "trial-result.json",
+}
 
 
 def _generate_csvs(
@@ -56,6 +75,66 @@ def _generate_csvs(
         log.info("result CSVs: %s and %s", *csv_paths)
     except Exception as exc:
         log.warning("could not create %s CSVs: %s", label, exc)
+
+
+def _wait_with_compaction(
+    cfg: config.RunnerConfig,
+    experiment_dir: Path,
+    *,
+    exit_path: Path | None = None,
+) -> int:
+    """Wait for the runner, then finalize per-trial compact metadata."""
+    code = services.wait_for_runner(cfg, exit_path=exit_path)
+    if code != 0:
+        log.warning(
+            "runner exited with code %d; compacting terminal metadata that was "
+            "already reduced by the per-job low-storage policy",
+            code,
+        )
+    compact_experiment_dir = (
+        cfg.results_dir / "compact-results" / "experiment-data" / experiment_dir.name
+    )
+    _merge_local_result_metadata(experiment_dir, compact_experiment_dir)
+    source_dir = (
+        compact_experiment_dir if compact_experiment_dir.is_dir() else experiment_dir
+    )
+    _count, errors = compact_terminal_trials(
+        source_dir, cfg.benchmarks_dir, experiment_dir.name
+    )
+    if errors:
+        log.warning(
+            "%d terminal trial(s) could not be compacted; raw data was retained",
+            len(errors),
+        )
+    return code
+
+
+def _merge_local_result_metadata(source: Path, destination: Path) -> None:
+    """Merge local trial JSON into the durable metadata-only report tree."""
+    if not source.is_dir():
+        return
+    for trial_dir in source.rglob("trial-*"):
+        if not trial_dir.is_dir() or not (trial_dir / "metadata.json").is_file():
+            continue
+        target = destination / trial_dir.relative_to(source)
+        target.mkdir(parents=True, exist_ok=True)
+        for name in MERGED_RESULT_NAMES:
+            path = trial_dir / name
+            if path.is_file() and not (target / name).exists():
+                shutil.copy2(path, target / name)
+        source_povs = trial_dir / "povs"
+        if source_povs.is_dir():
+            target_povs = target / "povs"
+            target_povs.mkdir(exist_ok=True)
+            for name in ("pov_store.json", "snapshot_history.json"):
+                path = source_povs / name
+                if path.is_file() and not (target_povs / name).exists():
+                    shutil.copy2(path, target_povs / name)
+
+
+def _result_experiment_dir(cfg: config.RunnerConfig, experiment_name: str) -> Path:
+    compact = cfg.results_dir / "compact-results" / "experiment-data" / experiment_name
+    return compact if compact.is_dir() else cfg.experiment_data_dir / experiment_name
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -244,14 +323,18 @@ def retry_stages(cfg: config.RunnerConfig, retry_path: Path, manifest: Manifest)
         )
         session_started = True
         services.log_monitoring_commands(retry_cfg, logs_dir=logs_dir)
-        code = services.wait_for_runner(retry_cfg, exit_path=exit_path)
+        code = _wait_with_compaction(
+            retry_cfg,
+            experiment_data_dir / experiment_name,
+            exit_path=exit_path,
+        )
     except BaseException as exc:
         failure = exc
     finally:
         if session_started:
             services.stop_session(retry_cfg)
     _generate_csvs(
-        experiment_data_dir / experiment_name,
+        _result_experiment_dir(retry_cfg, experiment_name),
         retry_cfg.benchmarks_dir,
         retry_dir / "csv",
         "retry",
@@ -299,14 +382,14 @@ def run_stages(cfg: config.RunnerConfig, manifest: Manifest, dry_run: bool) -> i
         services.launch_tmux(cfg, REPO_ROOT, experiment_yaml, queue_model="flat")
         session_started = True
         services.log_monitoring_commands(cfg)
-        code = services.wait_for_runner(cfg)
+        code = _wait_with_compaction(cfg, cfg.experiment_data_dir / cfg.run_id)
     except BaseException as exc:
         failure = exc
     finally:
         if session_started:
             services.stop_session(cfg)
     _generate_csvs(
-        cfg.experiment_data_dir / cfg.run_id,
+        _result_experiment_dir(cfg, cfg.run_id),
         cfg.benchmarks_dir,
         cfg.run_dir / "csv",
         "result",

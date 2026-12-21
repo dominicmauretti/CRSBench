@@ -50,3 +50,14 @@ crses:
     additional_env:
       OPENCODE_MODEL: "{model}"
       CRS_AGENT: opencode
+
+  atlantis-multilang-wo-concolic:
+    additional_env:
+      CPUA_MODEL: "{model}"
+      MCGA_MODEL: "{model}"
+      MCGA_SANITIZER_VALIDATOR_MODEL: "{model}"
+      CGPA_MODEL: "{model}"
+      ORCHESTRATOR_MODEL: "{model}"
+      BGA_MODEL: "{model}"
+      BGA_GENERATOR_MODEL: "{model}"
+      BGA_MUTATOR_MODEL: "{model}"

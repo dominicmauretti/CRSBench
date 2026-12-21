@@ -80,6 +80,11 @@ def test_template_rendering_injects_generated_values(tmp_path: Path) -> None:
     data, rendered = render_experiment(cfg, "custom/run-test", variants)
     assert data["experiment"]["name"] == "run-test"
     assert data["storage"]["experiment_filestore"] == str(cfg.experiment_data_dir)
+    assert data["storage"]["metadata_only_after_trial"] is True
+    assert data["storage"]["copy_results_after_trial"] is True
+    assert data["storage"]["results_filestore"] == str(
+        cfg.results_dir / "compact-results"
+    )
     assert data["crs_compose"]["test-crs-model-a"]["num_cores"] == 8
     assert "_generated_service_defaults" not in rendered
     assert (

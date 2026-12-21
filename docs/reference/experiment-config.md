@@ -226,6 +226,7 @@ to the grouped layout as follows:
 | `report_filestore` | `storage.report_filestore` |
 | `keep_only_results` | `storage.keep_only_results` |
 | `cleanup_after_trial` | `storage.cleanup_after_trial` |
+| `metadata_only_after_trial` | `storage.metadata_only_after_trial` |
 | `copy_results_after_trial` | `storage.copy_results_after_trial` |
 | `results_filestore` | `storage.results_filestore` |
 | `crses` / `oss_crs_registry` | `crs_compose` service keys |
@@ -237,6 +238,14 @@ to the grouped layout as follows:
 | `hints_enabled` / `hint_sarif_level` | `runtime.inputs.sarif.level` |
 
 Notes:
+- `storage.metadata_only_after_trial: true` is a bug-finding-only low-storage
+  policy. After each terminal trial it removes snapshots, work/build trees, raw
+  output, POV bytes, and logs, retaining only the JSON metadata required by the
+  framework CSV and CPV inventory. Native snapshot-based HTML/JSON reports,
+  replay, re-evaluation, and later POV chaining are unavailable.
+  When `copy_results_after_trial` is enabled, cleanup happens before copying and
+  the destination receives metadata only, under
+  `<results_filestore>/experiment-data/<experiment>/`.
 - `adapter`, `difficulty_level`, and top-level `crses` are not part of the
   current grouped contract for new configs.
 - `difficulty_level` remains benchmark metadata in the RFC, not an experiment

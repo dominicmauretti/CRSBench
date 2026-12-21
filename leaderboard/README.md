@@ -9,6 +9,7 @@ Features:
 - normalized known-vulnerability recall ranking with deterministic tie-breakers;
 - dynamic benchmark, harness, status, CRS, model, and text filters;
 - summary cards, leading-system cards, analytics, and responsive tables;
+- a home-page metric glossary and benchmark metric tooltips;
 - CRS/model detail drawers with trial history, CPV findings, and raw data;
 - all original CSV columns, including fields introduced by future schemas;
 - automatic discovery of new and updated runs;
@@ -24,6 +25,12 @@ Benchmark pages provide a **Download HTML** action that embeds the benchmark's
 trial data, styles, and application code in one standalone file. The downloaded
 snapshot can be opened and shared without the server or invitation token; its
 filters, charts, rankings, and detail drawers continue to work offline.
+
+**Runtime vs. findings** uses model-family colors and CRS symbols, with one
+legend and system names above their points. In **Trial status by CRS**, each bar
+pools matching trials across all runs and models for that CRS.
+Select a CRS to display a second chart grouped by its models. Both charts follow
+the benchmark filters; hover or focus a bar to see counts and percentages.
 
 Optional benchmark profile metadata is loaded from
 `benchmark_inventory_audit.csv` in the selected results directory. It supplies

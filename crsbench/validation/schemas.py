@@ -898,6 +898,10 @@ class WorkerConfig(BaseModel):
             default=None,
             description="Override cleanup-after-trial policy for this worker",
         )
+        metadata_only_after_trial: Optional[bool] = Field(
+            default=None,
+            description="Override report-safe metadata-only cleanup policy",
+        )
         copy_results_after_trial: Optional[bool] = Field(
             default=None,
             description="Override per-trial result copying policy for this worker",
@@ -3352,6 +3356,7 @@ def normalize_grouped_experiment_config(data: Any) -> Any:
             "report_filestore",
             "keep_only_results",
             "cleanup_after_trial",
+            "metadata_only_after_trial",
             "copy_results_after_trial",
             "results_filestore",
         )
@@ -3623,6 +3628,10 @@ class ExperimentConfig(BaseModel):
         default=False,
         description="Delete bulky artifacts after each trial completes",
     )
+    metadata_only_after_trial: bool = Field(
+        default=False,
+        description="After each trial, delete snapshots, builds, raw outputs, POV blobs, and logs while retaining only framework CSV and CPV metadata inputs",
+    )
     copy_results_after_trial: bool = Field(
         default=False,
         description="Copy essential files to results_filestore after each trial completes",
@@ -3680,6 +3689,7 @@ class ExperimentConfig(BaseModel):
               report_filestore: <path>
               keep_only_results: <bool>
               cleanup_after_trial: <bool>
+              metadata_only_after_trial: <bool>
               copy_results_after_trial: <bool>
               results_filestore: <path>
 
@@ -3875,6 +3885,33 @@ class ExperimentConfig(BaseModel):
         if self.copy_results_after_trial and not self.results_filestore:
             raise ValueError(
                 "copy_results_after_trial=true requires results_filestore to be set"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def check_trial_cleanup_configuration(self):
+        """Require one unambiguous per-trial cleanup policy."""
+        if self.cleanup_after_trial and self.metadata_only_after_trial:
+            raise ValueError(
+                "cleanup_after_trial and metadata_only_after_trial are mutually "
+                "exclusive; use metadata_only_after_trial for framework metadata-only low-storage runs"
+            )
+        if self.metadata_only_after_trial and self.task != "bugfinding":
+            raise ValueError(
+                "metadata_only_after_trial is only supported for bugfinding runs; "
+                "bugfixing final analysis still requires generated patch artifacts"
+            )
+        if self.metadata_only_after_trial and self.skip_verification:
+            raise ValueError(
+                "metadata_only_after_trial requires POV verification; disable "
+                "skip_verification or disable metadata-only cleanup"
+            )
+        if self.metadata_only_after_trial and (
+            not self.copy_results_after_trial or not self.results_filestore
+        ):
+            raise ValueError(
+                "metadata_only_after_trial requires copy_results_after_trial=true "
+                "and results_filestore so source trials can be removed safely"
             )
         return self
 

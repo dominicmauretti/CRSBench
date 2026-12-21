@@ -4,15 +4,15 @@ experiment:
   name: generated
   task: bugfinding
   benchmark_suite: custom/generated
-  mode: delta
+  mode: full
   sanitizers: [address]
 
 runtime:
   trials: 3
   redis_host: localhost:6379
-  max_total_time: 30000
+  max_total_time: 24000
   build_timeout: 9600
-  run_timeout: 12800
+  run_timeout: 7200
   verify_timeout: 6800
   per_pov_verify_timeout: 300
   skip_verification: false
@@ -36,7 +36,9 @@ storage:
   report_filestore: generated
   keep_only_results: false
   cleanup_after_trial: false
-  copy_results_after_trial: false
+  metadata_only_after_trial: true
+  copy_results_after_trial: true
+  results_filestore: generated
 
 worker:
   jobs: 4
@@ -44,7 +46,7 @@ worker:
 
 evaluator:
   jobs: 2
-  cores_per_job: 8
+  cores_per_job: 6
   verify_jobs: 2
 
 resources:

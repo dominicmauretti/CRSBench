@@ -109,6 +109,8 @@ def render_experiment(
     experiment.pop("benchmarks", None)
     storage["experiment_filestore"] = str(cfg.experiment_data_dir)
     storage["report_filestore"] = str(cfg.report_data_dir)
+    if storage.get("copy_results_after_trial"):
+        storage["results_filestore"] = str(cfg.results_dir / "compact-results")
 
     service_defaults = compose.pop(SERVICE_DEFAULTS_KEY, None)
     if not isinstance(service_defaults, dict):

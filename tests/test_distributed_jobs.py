@@ -1,6 +1,7 @@
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
 from crsbench.distributed.job_lifecycle import (
     JobLifecycleRecord,
     JobLifecycleStore,
@@ -72,6 +73,7 @@ def test_apply_worker_overrides_uses_grouped_storage(tmp_path: Path):
                 "results_filestore": str(tmp_path / "results-worker"),
                 "keep_only_results": True,
                 "cleanup_after_trial": True,
+                "metadata_only_after_trial": False,
                 "copy_results_after_trial": True,
             },
         },
@@ -84,6 +86,7 @@ def test_apply_worker_overrides_uses_grouped_storage(tmp_path: Path):
     assert config.results_filestore == (tmp_path / "results-worker").resolve()
     assert config.keep_only_results is True
     assert config.cleanup_after_trial is True
+    assert config.metadata_only_after_trial is False
     assert config.copy_results_after_trial is True
 
 
@@ -120,6 +123,76 @@ def test_apply_worker_overrides_warns_for_effective_storage_paths(tmp_path: Path
         copy_results_after_trial=True,
         results_filestore=(tmp_path / "results-worker").resolve(),
     )
+
+
+def test_worker_override_cannot_disable_required_metadata_copy(tmp_path: Path) -> None:
+    config = ExperimentConfig(
+        experiment="test-exp",
+        task="bugfinding",
+        trials=1,
+        mode=EvaluationMode.DELTA,
+        max_total_time=21600,
+        experiment_filestore=tmp_path / "experiment",
+        report_filestore=tmp_path / "reports",
+        results_filestore=tmp_path / "results",
+        copy_results_after_trial=True,
+        metadata_only_after_trial=True,
+        crs_compose={"test-crs": {"num_cores": 1}},
+        benchmarks=["test-bench"],
+        worker={"jobs": 1, "storage": {"copy_results_after_trial": False}},
+    )
+
+    with pytest.raises(ValueError, match="effective worker storage requires"):
+        _apply_worker_overrides(config)
+
+
+def test_metadata_only_cleanup_rejects_bugfixing(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="only supported for bugfinding"):
+        ExperimentConfig(
+            experiment="test-exp",
+            task="bugfixing",
+            trials=1,
+            mode=EvaluationMode.DELTA,
+            max_total_time=21600,
+            experiment_filestore=tmp_path / "experiment",
+            report_filestore=tmp_path / "reports",
+            crs_compose={"test-crs": {"num_cores": 1}},
+            benchmarks=["test-bench"],
+            metadata_only_after_trial=True,
+        )
+
+
+def test_metadata_only_cleanup_requires_verification(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="requires POV verification"):
+        ExperimentConfig(
+            experiment="test-exp",
+            task="bugfinding",
+            trials=1,
+            mode=EvaluationMode.DELTA,
+            max_total_time=21600,
+            experiment_filestore=tmp_path / "experiment",
+            report_filestore=tmp_path / "reports",
+            crs_compose={"test-crs": {"num_cores": 1}},
+            benchmarks=["test-bench"],
+            skip_verification=True,
+            metadata_only_after_trial=True,
+        )
+
+
+def test_metadata_only_cleanup_requires_durable_copy(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="requires copy_results_after_trial"):
+        ExperimentConfig(
+            experiment="test-exp",
+            task="bugfinding",
+            trials=1,
+            mode=EvaluationMode.DELTA,
+            max_total_time=21600,
+            experiment_filestore=tmp_path / "experiment",
+            report_filestore=tmp_path / "reports",
+            crs_compose={"test-crs": {"num_cores": 1}},
+            benchmarks=["test-bench"],
+            metadata_only_after_trial=True,
+        )
 
 
 def test_lifecycle_runtime_is_current_owner_requires_matching_claimed_by() -> None:

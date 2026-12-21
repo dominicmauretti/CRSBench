@@ -1584,8 +1584,12 @@ def _write_orchestrator_marker(
         )
         return
 
+    marker_filestore = config.experiment_filestore.resolve()
+    if config.metadata_only_after_trial:
+        assert config.results_filestore is not None
+        marker_filestore = config.results_filestore.resolve() / "experiment-data"
     trial_dir = _build_trial_output_path(
-        filestore=config.experiment_filestore.resolve(),
+        filestore=marker_filestore,
         experiment_name=config.experiment,
         crs=trial_result.crs,
         benchmark=trial_result.benchmark,
@@ -1595,6 +1599,11 @@ def _write_orchestrator_marker(
         trial_num=trial_result.trial_num,
         target_cpv_id=trial_result.target_cpv_id,
     )
+    if config.metadata_only_after_trial and not (trial_dir / "metadata.json").is_file():
+        logger.warning(
+            f"Skipping orchestrator marker without published worker metadata: {trial_dir}"
+        )
+        return
     trial_dir.mkdir(parents=True, exist_ok=True)
 
     # Write marker
@@ -1752,8 +1761,12 @@ def _build_artifact_checker(config: ExperimentConfig):
             trial_num = int(trial_num_str)
         except ValueError:
             return None
+        marker_filestore = config.experiment_filestore.resolve()
+        if config.metadata_only_after_trial:
+            assert config.results_filestore is not None
+            marker_filestore = config.results_filestore.resolve() / "experiment-data"
         trial_dir = _build_trial_output_path(
-            filestore=config.experiment_filestore.resolve(),
+            filestore=marker_filestore,
             experiment_name=config.experiment,
             crs=crs,
             benchmark=benchmark,
@@ -1792,8 +1805,12 @@ def _canonical_result_state(
     if not result.mode or not result.sanitizer:
         return None
 
+    marker_filestore = config.experiment_filestore.resolve()
+    if config.metadata_only_after_trial:
+        assert config.results_filestore is not None
+        marker_filestore = config.results_filestore.resolve() / "experiment-data"
     trial_dir = _build_trial_output_path(
-        filestore=config.experiment_filestore.resolve(),
+        filestore=marker_filestore,
         experiment_name=config.experiment,
         crs=result.crs,
         benchmark=result.benchmark,
@@ -2575,6 +2592,8 @@ def _prepare_trial_dir_for_retry(config: ExperimentConfig, job) -> bool:
     filestores = [config.experiment_filestore.resolve()]
     if config.results_filestore:
         results_root = config.results_filestore.resolve()
+        if config.metadata_only_after_trial:
+            results_root = results_root / "experiment-data"
         if results_root not in filestores:
             filestores.append(results_root)
 
@@ -3306,8 +3325,15 @@ def generate_final_report(
                     f"(trial {result.trial_num}): {error}"
                 )
 
-    # Generate HTML/JSON reports from snapshots
-    _generate_html_json_reports(experiment_name, config)
+    # Metadata-only per-trial cleanup intentionally removes snapshot archives.
+    # The framework's compact JSON + CSV pipeline is authoritative in this mode.
+    if config.metadata_only_after_trial:
+        logger.info(
+            "Skipping native snapshot reports because metadata_only_after_trial "
+            "is enabled"
+        )
+    else:
+        _generate_html_json_reports(experiment_name, config)
 
     log_section("Report generation complete", width=60)
     logger.info(f"Experiment filestore: {config.experiment_filestore}")

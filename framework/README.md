@@ -89,18 +89,45 @@ Each run archive is stored at:
     └── registry/
 ```
 
-The two CSVs are convenience views generated from CRSBench trial artifacts. CSV
-errors are logged but do not replace CRSBench's runner exit status.
+The two CSVs are convenience views generated from compact per-trial metadata.
+CSV errors are logged but do not replace CRSBench's runner exit status.
 
-CRSBench saves compose logs and registered CRS log directories in each trial:
+While a trial is running, CRSBench saves its complete working data beneath:
 
 ```text
 <storage>/experiment-data/<experiment-name>/.../trial-*/output/logs/crs/
 └── <generated-crs-name>/log_dir/
 ```
 
+Immediately after each job finishes verification, CRSBench's
+`storage.metadata_only_after_trial` policy deletes its work/build trees, staged
+source, raw output, POV blobs, snapshot archives, and logs. It retains only
+terminal metadata, LLM usage, `pov_store.json`, and `snapshot_history.json`—the
+small inputs required by the framework CSVs and CPV inventory.
+Those inputs are copied to the deterministic
+`<storage>/compact-results/experiment-data/<experiment>/` tree before the worker
+returns, so remote workers and the local orchestrator use the same final source.
+After a successful trial is durably published, its original
+`experiment-data/.../trial-*` directory and any empty parent directories are
+removed completely. Failed, undrained, or unpublished trials retain their source
+directory so they remain diagnosable and retryable.
+
+After the CRSBench runner exits, the wrapper writes
+an atomic `trial-result.json` for each terminal trial and removes those remaining
+report inputs. The compact result records the CSV metrics,
+POV hashes and verdicts,
+and each matched CPV's name, description, CWEs, origin, and references from
+`benchmarks/<benchmark>/.aixcc/<harness>/<cpv>/vuln.yaml`. It does **not** retain
+POV bytes, builds, source copies, snapshots, or trial logs. A compact trial keeps
+only its terminal marker, `metadata.json`, and `trial-result.json`.
+
+Final compaction is fail-safe: if `trial-result.json` cannot be created and
+validated, the retained JSON inputs are left in place. Metadata-only runs support the framework CSVs but
+cannot later replay or re-verify discovered POVs, or use them as inputs to a
+bug-fixing experiment.
+
 The foreground wrapper prints exact `tmux attach` and `tail -f` commands while a
-run is active.
+run is active. These are run-level tmux logs and remain in the framework archive.
 
 ## Retry
 
@@ -116,6 +143,8 @@ Retry mode restores archived suite and registry support files, stops stale local
 workers, performs a non-destructive Valkey connectivity check, checks Caddy, and
 runs CRSBench with `--queue-mode continue --retry-failed`. It never restarts or
 flushes Valkey. Retry CSVs are written beneath that retry's archive directory.
+Metadata-compacted failed trials can be retried. The new attempt starts from a
+clean work directory and atomically replaces the prior durable trial metadata.
 
 ## Reparse existing results
 
@@ -134,4 +163,8 @@ The wrapper removes only transient files it generated for the current invocation
 - `oss-crs/registry/<crs>-<model>.yaml`
 - `experiment-<run-id>.yaml`
 
-Archived configuration, tmux logs, CSVs, and CRSBench artifacts remain durable.
+Archived configuration, run-level tmux logs, CSVs, and compact trial metadata
+remain durable. Most per-trial storage is released immediately after each job;
+the remaining small JSON inputs are deleted after framework result generation.
+CRSBench's native snapshot-based HTML/JSON reports are intentionally unavailable
+in this metadata-only mode.

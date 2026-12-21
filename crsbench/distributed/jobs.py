@@ -24,7 +24,13 @@ from crsbench.distributed.job_lifecycle import (
 )
 from crsbench.distributed.queue import build_trial_key
 from crsbench.evaluation.adapter import create_adapter
-from crsbench.evaluation.cleanup import cleanup_trial_directory, copy_trial_results
+from crsbench.evaluation.cleanup import (
+    cleanup_trial_directory,
+    cleanup_trial_for_framework_results,
+    copy_trial_results,
+    publish_framework_results_atomic,
+    remove_published_trial,
+)
 from crsbench.evaluation.litellm_tracker import (
     LiteLLMTracker,
     LiteLLMTrackerError,
@@ -62,6 +68,10 @@ from crsbench.validation.schemas import (
 from crsbench.validation.schemas import TrialMetadata as TrialMetadataFile
 
 logger = get_logger(__name__)
+
+
+class MetadataPublicationError(RuntimeError):
+    """Durable metadata publication failed; the source trial must be retried."""
 
 
 @dataclass(frozen=True)
@@ -537,20 +547,72 @@ def _publish_trial_terminal_artifacts(
     if not marker_file.exists():
         marker_file.touch()
 
+    published_metadata = False
     if config.copy_results_after_trial and config.results_filestore:
         experiment_dir = resolve_experiment_dir(
             config.experiment_filestore.resolve(), config.experiment
         )
         rel_path = trial_relative_to_experiment(trial_output_dir, experiment_dir)
-        folder_name = _generate_results_folder_name(
-            config.experiment, results_timestamp
-        )
-        dest_dir = (
-            Path(config.results_filestore) / folder_name / "experiment-data" / rel_path
-        )
-        copy_trial_results(trial_output_dir, dest_dir)
+        if config.metadata_only_after_trial:
+            dest_dir = (
+                Path(config.results_filestore)
+                / "experiment-data"
+                / config.experiment
+                / rel_path
+            )
+        else:
+            folder_name = _generate_results_folder_name(
+                config.experiment, results_timestamp
+            )
+            dest_dir = (
+                Path(config.results_filestore)
+                / folder_name
+                / "experiment-data"
+                / rel_path
+            )
+        if config.metadata_only_after_trial:
+            if (trial_output_dir / ".verification-undrained.json").is_file():
+                marker_file.unlink(missing_ok=True)
+                raise MetadataPublicationError(
+                    f"verification did not drain; source trial retained: {trial_output_dir}"
+                )
+            try:
+                publish_framework_results_atomic(trial_output_dir, dest_dir)
+                published_metadata = True
+            except Exception as exc:
+                # Publication is part of terminal completion in metadata-only
+                # mode. Remove the marker so a later worker retries the job
+                # instead of treating an unpublished result as complete.
+                marker_file.unlink(missing_ok=True)
+                raise MetadataPublicationError(
+                    f"durable metadata publication failed for {trial_output_dir}: {exc}"
+                ) from exc
+        else:
+            copy_trial_results(trial_output_dir, dest_dir)
 
-    if config.cleanup_after_trial:
+    if config.metadata_only_after_trial and published_metadata and success:
+        try:
+            remove_published_trial(trial_output_dir, experiment_dir)
+        except Exception as exc:
+            marker_file.unlink(missing_ok=True)
+            try:
+                remove_published_trial(
+                    dest_dir,
+                    Path(config.results_filestore)
+                    / "experiment-data"
+                    / config.experiment,
+                )
+            except Exception as invalidate_exc:
+                logger.warning(
+                    f"Failed to invalidate durable metadata at {dest_dir}: {invalidate_exc}"
+                )
+            raise MetadataPublicationError(
+                f"durable metadata published but source cleanup failed for "
+                f"{trial_output_dir}: {exc}"
+            ) from exc
+    elif config.metadata_only_after_trial and success:
+        cleanup_trial_for_framework_results(trial_output_dir)
+    elif config.cleanup_after_trial:
         cleanup_trial_directory(trial_output_dir)
 
     return True
@@ -1165,7 +1227,10 @@ def _check_existing_trial(
     # Check results filestore first (if configured)
     filestores_to_check = []
     if config.results_filestore:
-        filestores_to_check.append(config.results_filestore.resolve())
+        results_root = config.results_filestore.resolve()
+        if config.metadata_only_after_trial:
+            results_root = results_root / "experiment-data"
+        filestores_to_check.append(results_root)
     filestores_to_check.append(config.experiment_filestore.resolve())
 
     for filestore in filestores_to_check:
@@ -1256,6 +1321,7 @@ def _apply_worker_overrides(config: ExperimentConfig) -> None:
             storage_bool_fields = [
                 "keep_only_results",
                 "cleanup_after_trial",
+                "metadata_only_after_trial",
                 "copy_results_after_trial",
             ]
             for field in storage_bool_fields:
@@ -1263,6 +1329,19 @@ def _apply_worker_overrides(config: ExperimentConfig) -> None:
                 if value is not None:
                     setattr(config, field, value)
                     logger.info(f"Worker storage override applied: {field} = {value}")
+
+    if config.metadata_only_after_trial and (
+        not config.copy_results_after_trial or not config.results_filestore
+    ):
+        raise ValueError(
+            "effective worker storage requires copy_results_after_trial=true and "
+            "results_filestore when metadata_only_after_trial=true"
+        )
+    if config.metadata_only_after_trial and config.cleanup_after_trial:
+        raise ValueError(
+            "effective worker storage cannot enable both metadata_only_after_trial "
+            "and cleanup_after_trial"
+        )
 
     warn_for_persisted_storage_roots(
         experiment_filestore=config.experiment_filestore,
@@ -1960,7 +2039,11 @@ def run_crs_trial(
         error_msg = escape_loguru_braces(str(e))
         logger.exception("[Trial {}] Failed with error: {}", trial_num, error_msg)
         # Publish worker-side failure artifacts while this worker still owns the attempt.
-        if "trial_output_dir" in locals() and trial_output_dir.exists():
+        if (
+            not isinstance(e, MetadataPublicationError)
+            and "trial_output_dir" in locals()
+            and trial_output_dir.exists()
+        ):
             _publish_trial_terminal_artifacts_best_effort(
                 config=config,
                 trial_output_dir=trial_output_dir,

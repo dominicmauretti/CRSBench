@@ -151,6 +151,51 @@ class TestTrialMetadataWorkerFields:
 class TestWriteOrchestratorMarker:
     """Tests for _write_orchestrator_marker() in run_experiment.py."""
 
+    def test_metadata_only_marker_uses_compact_results(self, tmp_path: Path) -> None:
+        results = tmp_path / "compact-results"
+        config = _make_experiment_config(
+            tmp_path,
+            task="bugfinding",
+            metadata_only_after_trial=True,
+            copy_results_after_trial=True,
+            results_filestore=results,
+        )
+        result = _make_trial_result()
+        compact_trial = (
+            results
+            / "experiment-data"
+            / "test-exp"
+            / "test-crs"
+            / "bench-01"
+            / "harness_a"
+            / "delta"
+            / "address"
+            / "trial-1"
+        )
+        compact_trial.mkdir(parents=True)
+        (compact_trial / "metadata.json").write_text("{}")
+
+        _write_orchestrator_marker(result, config)
+
+        assert (compact_trial / ".success").is_file()
+        assert not (tmp_path / "experiment-data" / "test-exp").exists()
+
+    def test_metadata_only_marker_requires_published_worker_metadata(
+        self, tmp_path: Path
+    ) -> None:
+        results = tmp_path / "compact-results"
+        config = _make_experiment_config(
+            tmp_path,
+            task="bugfinding",
+            metadata_only_after_trial=True,
+            copy_results_after_trial=True,
+            results_filestore=results,
+        )
+
+        _write_orchestrator_marker(_make_trial_result(), config)
+
+        assert not (results / "experiment-data" / "test-exp").exists()
+
     def test_writes_success_marker(self, tmp_path: Path):
         config = _make_experiment_config(tmp_path)
         result = _make_trial_result(success=True)

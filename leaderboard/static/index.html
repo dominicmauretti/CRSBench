@@ -1,18 +1,31 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
+  <meta name="color-scheme" content="dark light">
   <title>CRSBench Leaderboard</title>
+  <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch{}</script>
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
-  <header>
-    <a class="brand" href="/">CRSBench <span>Results</span></a>
-    <div id="freshness">Loading…</div>
+  <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
+  <header class="site-header">
+    <a class="brand" href="/" aria-label="CRSBench leaderboard home">
+      <span class="brand-mark">C</span><span>CRS<span class="accent">Bench</span></span>
+    </a>
+    <nav id="benchmark-nav" class="benchmark-nav" aria-label="Benchmark navigation"></nav>
+    <div class="header-actions">
+      <span id="freshness" class="freshness">Loading results…</span>
+      <button id="theme-toggle" class="icon-button" type="button" aria-label="Toggle color theme">☼</button>
+    </div>
   </header>
-  <main id="app" aria-live="polite"></main>
+  <main id="app" aria-live="polite">
+    <div class="loading"><span class="spinner"></span><strong>Indexing benchmark results</strong><span>Preparing historical trials and rankings…</span></div>
+  </main>
+  <div id="drawer-root"></div>
+  <div id="tooltip" role="tooltip"></div>
   <script src="/static/app.js" defer></script>
 </body>
 </html>

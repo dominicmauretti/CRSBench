@@ -1,18 +1,71 @@
 # Framework Leaderboard
 
 A portable, read-only website for the CSV reports produced by `framework/`.
-It combines every `*_benchmark_summary.csv` into one leaderboard and links each
-benchmark row to the matching rows in that run's `*_trial_metrics.csv`.
+It combines historical `*_trial_metrics.csv` reports into a system leaderboard
+and retains every original CSV field for trial-level inspection.
 
 Features:
 
-- user-selectable ranking by known-vulnerability recall or pooled precision;
-- all original CSV columns, with sorting, search, and readable formatting;
-- run-and-benchmark-specific trial pages;
+- normalized known-vulnerability recall ranking with deterministic tie-breakers;
+- dynamic benchmark, harness, status, CRS, model, and text filters;
+- summary cards, leading-system cards, analytics, and responsive tables;
+- CRS/model detail drawers with trial history, CPV findings, and raw data;
+- all original CSV columns, including fields introduced by future schemas;
 - automatic discovery of new and updated runs;
 - completed, failed, in-progress, and interrupted run status;
 - private invitation URL that exchanges the token for an HTTP-only cookie;
 - no database, JavaScript toolchain, or third-party Python package.
+
+The home page shows the winning CRS/model for each evaluated benchmark. Each
+benchmark also has a bookmarkable page at `/benchmarks/<benchmark-id>` where all
+cards, rankings, charts, and details are restricted to that benchmark. The top
+navigation uses compact project names while benchmark profiles retain full IDs.
+Benchmark pages provide a **Download HTML** action that embeds the benchmark's
+trial data, styles, and application code in one standalone file. The downloaded
+snapshot can be opened and shared without the server or invitation token; its
+filters, charts, rankings, and detail drawers continue to work offline.
+
+Optional benchmark profile metadata is loaded from
+`benchmark_inventory_audit.csv` in the selected results directory. It supplies
+language, benchmark type, harness and CPV counts, patch counts, repository, and
+homepage information. If it is absent, benchmark pages continue to work using
+metadata derived from trial CSVs.
+
+## Ranking and aggregation
+
+Each leaderboard row represents one unique `crs_name`, displayed as separate
+CRS framework and model labels. Results for that configuration are merged across
+all discovered framework runs. The run's `experiment_name` remains available as
+provenance but is not used as the system identity because a framework run may
+contain multiple CRS/model configurations.
+
+The primary ranking metric is normalized known-vulnerability recall:
+
+```text
+sum(unique_known_vulnerabilities_found) / sum(total_known_vulnerabilities)
+```
+
+This keeps results comparable across benchmarks containing different numbers of
+known vulnerabilities. Ties are resolved by pooled known-PoV precision, lower
+failed-trial rate, average known vulnerabilities found, fastest first CPV,
+and finally the system label. The CSV field `unique_vulnerability_precision` is
+shown as recall in the UI because the framework computes it as found known
+vulnerabilities divided by total known vulnerabilities.
+
+Filters are applied to trial rows before aggregation, so summary cards, ranks,
+charts, and detail metrics always describe the active filtered dataset. Missing
+numeric values (`NA` or blank) are excluded from averages, while actual zeroes
+remain zeroes. Failed and timed-out trials remain part of recall calculations.
+Failure rate counts only explicitly failed trials divided by all matching
+trials; timed-out trials are tracked separately and do not count as failures.
+Pooled PoV precision is:
+
+```text
+sum(known_pov_count) / sum(verified_non_error_pov_count)
+```
+
+Older reports without CPV name, description, CWE, or PoV hash columns continue
+to load; their detail drawers simply have less finding metadata.
 
 ## Run locally
 
@@ -49,6 +102,7 @@ framework-runs/
     csv/
       *_benchmark_summary.csv
       *_trial_metrics.csv
+benchmark_inventory_audit.csv  # optional benchmark profile metadata
 ```
 
 ## Share a temporary HTTPS link

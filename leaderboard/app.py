@@ -83,10 +83,12 @@ class Handler(BaseHTTPRequestHandler):
             )
             return
 
-        if path == "/" or path.startswith("/runs/"):
+        if path == "/" or path.startswith("/runs/") or path.startswith("/benchmarks/"):
             self._file(ROOT / "static" / "index.html", "text/html; charset=utf-8")
         elif path == "/api/index":
             self._json(HTTPStatus.OK, self.server.index.summary())
+        elif path == "/api/leaderboard":
+            self._json(HTTPStatus.OK, self.server.index.leaderboard())
         elif path == "/api/status":
             summary = self.server.index.summary()
             self._json(

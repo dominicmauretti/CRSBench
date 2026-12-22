@@ -28,13 +28,13 @@ trial data, styles, and application code in one standalone file. The downloaded
 snapshot can be opened and shared without the server or invitation token; its
 filters, charts, rankings, and detail drawers continue to work offline.
 
-**Runtime vs. findings** starts with faded points. Select one entry from each
-legend row (**CRSs** and **Models**) to highlight their point and show its name,
-or select a point directly to choose both legend entries. Axis ticks show
+**Runtime vs. findings** starts with faded points. Select a CRS or model to
+highlight all matching points. Select one of each to narrow the highlight and
+show the point's label, or select a point directly to choose both. Axis ticks show
 elapsed time and average known findings. The selected label includes both
 averages and trial and benchmark coverage. Selecting overlapping icons opens a
 list of the systems at that spot.
-Select either entry again to clear the highlight. In **Trial status by CRS**, each bar
+Click empty plot space to clear both selections. In **Trial status by CRS**, each bar
 pools matching trials across all runs and models for that CRS.
 Select a CRS to display a second chart grouped by its models. Both charts follow
 the benchmark filters; hover or focus a bar to see counts and percentages.

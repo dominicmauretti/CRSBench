@@ -302,11 +302,13 @@ function bindScatter() {
   const choices=chooser.querySelector('ul');
   function updateHighlight() {
     const complete=selection.crs!==null&&selection.model!==null;
+    const hasSelection=selection.crs!==null||selection.model!==null;
     let matched=false;
     points.forEach(({point,crs,model,icon,label})=>{
-      const active=complete&&crs===selection.crs&&model===selection.model;
+      const active=hasSelection&&(selection.crs===null||crs===selection.crs)&&
+        (selection.model===null||model===selection.model);
       point.classList.toggle('highlighted',active);
-      label.hidden=!active;
+      label.hidden=!(active&&complete);
       icon.setAttribute('aria-pressed',String(active));
       if(active)matched=true;
     });

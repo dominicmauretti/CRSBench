@@ -20,6 +20,7 @@ RUN_TIMESTAMP = re.compile(r"^(?:run-)?(\d{8})-(\d{6})(?:-(\d{6}))?$")
 
 CRS_PREFIXES = (
     ("crs-bug-finding-claude-code-", "Claude Code"),
+    ("crs-bug-finding-codex-", "Codex"),
     ("crs-bug-finding-opencode-", "OpenCode"),
     ("atlantis-multilang-wo-concolic-", "Atlantis"),
     ("discver-", "Discver"),

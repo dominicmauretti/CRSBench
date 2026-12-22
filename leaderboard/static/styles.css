@@ -32,6 +32,10 @@
 .legend-group > strong { color: var(--text); }
 .legend-group ul { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; padding: 0; list-style: none; }
 .legend-group li { display: inline-flex; align-items: center; gap: 5px; overflow-wrap: anywhere; }
+.scatter-legend .legend-group { display: grid; grid-template-columns: 4.5em minmax(0, 1fr); }
+.scatter-legend button { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--text); text-align: left; cursor: pointer; }
+.scatter-legend button:hover, .scatter-legend button[aria-pressed="true"] { border-color: var(--purple); background: var(--surface-2); }
+.scatter-selection-message { margin: 0; }
 .crs-marker { display: inline-block; min-width: 1.1em; color: var(--model-color, var(--text)); text-align: center; font-weight: 800; }
 .model-swatch, .status-swatch { flex: none; display: inline-block; width: 10px; height: 10px; border-radius: 2px; outline: 1px solid var(--line); }
 .model-swatch { background: var(--model-color); }
@@ -40,15 +44,28 @@
 .bar-row .crs-marker { margin-right: 4px; }
 .bar-row i { min-width: 0; background: var(--model-color); }
 .scatter { display: grid; grid-template-columns: auto minmax(0, 1fr); height: auto; padding: 0; column-gap: 8px; }
-.scatter .plot { min-height: 235px; height: auto; }
-.plot-area { position: relative; height: 235px; margin-inline: min(7.5rem, 24%); }
+.scatter .plot { height: auto; padding-block: 14px 26px; border: 0; background: none; }
+.plot-area { position: relative; height: clamp(190px, 25vw, 235px); margin-inline: min(6rem, 20%); border-bottom: 1px solid var(--line); border-left: 1px solid var(--line); }
+.plot-ticks { position: absolute; inset: 0; color: var(--muted); font: 10px ui-monospace, monospace; pointer-events: none; }
+.plot-tick-y { position: absolute; inset-inline: 0; border-top: 1px solid var(--line); }
+.plot-tick-y > span { position: absolute; right: 100%; padding-right: 5px; transform: translateY(-50%); }
+.plot-tick-x { position: absolute; inset-block: 0; border-left: 1px solid var(--line); }
+.plot-tick-x > span { position: absolute; top: 100%; margin-top: 12px; transform: translateX(-50%); white-space: nowrap; }
 .scatter .axis-y { position: static; align-self: center; writing-mode: vertical-rl; transform: rotate(180deg); }
 .scatter .axis-x { grid-column: 2; }
 .plot-point { position: absolute; width: 0; height: 0; }
-.point { display: grid; place-items: center; width: 21px; height: 21px; padding: 0; transform: translate(-50%, -50%); border: 1px solid var(--line); background: var(--surface); box-shadow: none; font-size: 13px; cursor: default; }
-.point-labels { position: absolute; left: 0; bottom: calc(13px + var(--label-lift, 0px)); display: grid; justify-items: center; width: max-content; max-width: min(15rem, 40vw); transform: translateX(-50%); }
-.point-label { display: flex; align-items: baseline; gap: 4px; padding: 2px 4px; border: none; border-radius: 4px; background: var(--surface); color: var(--text); text-align: center; font-size: 11px; overflow-wrap: anywhere; cursor: pointer; }
+.plot-point.highlighted { z-index: 1; }
+.point { display: grid; place-items: center; width: 21px; height: 21px; padding: 0; transform: translate(-50%, -50%); border: 1px solid var(--line); background: var(--surface); box-shadow: none; font-size: 13px; cursor: pointer; }
+.plot-point:focus-within { z-index: 2; }
+.plot-point:not(.highlighted) .crs-marker { opacity: .4; color: var(--muted); }
+.point-label { position: absolute; left: 0; bottom: 13px; width: max-content; max-width: min(15rem, 40vw); transform: translateX(-50%); padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--text); text-align: center; font-size: 11px; overflow-wrap: anywhere; cursor: pointer; }
+.label-below .point-label { top: 13px; bottom: auto; }
 .point-label:hover { background: var(--surface-2); }
+.point-label > span { display: block; color: var(--muted); }
+.scatter-chooser { max-width: min(380px, calc(100vw - 32px)); max-height: 80vh; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text); }
+.scatter-chooser::backdrop { background: rgba(0,0,0,.55); }
+.scatter-chooser ul { display: grid; gap: 6px; padding: 0; list-style: none; }
+.scatter-chooser button { padding: 5px 9px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface-2); color: var(--text); cursor: pointer; text-align: left; }
 .status-bars > .status-row { display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; gap: 8px; align-items: center; margin: 5px 0; padding: 6px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--text); text-align: left; font: inherit; }
 button.status-row { cursor: pointer; }
 button.status-row:hover, button.status-row[aria-pressed="true"] { border-color: var(--purple); background: var(--surface-2); }
@@ -59,5 +76,5 @@ button.status-row:hover, button.status-row[aria-pressed="true"] { border-color: 
 @media (max-width: 1100px) { .charts-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 700px) {
   .status-charts { grid-template-columns: minmax(0, 1fr); }
-  .point-labels { max-width: 34vw; }
+  .point-label { max-width: 34vw; }
 }

@@ -18,7 +18,6 @@ const METRIC_HELP = {
   bestFirst: ['Fastest First CPV', 'Shortest recorded time to find a first known vulnerability across matching trials.'],
   avgRuntime: ['Avg. runtime', 'Mean recorded run duration per trial.'],
   avgBuild: ['Avg. build time', 'Mean recorded build duration per trial.'],
-  benchmarkCount: ['Benchmarks', 'Number of distinct benchmarks represented in the matching trials.'],
   runCount: ['Runs', 'Number of distinct framework runs that contributed matching trials. A run can contain multiple trials.'],
   harnessCount: ['Harnesses', 'Number of distinct test harness names represented in the matching trials.'],
   totalTrials: ['Trials', 'Number of individual evaluation trials that match the current view.'],
@@ -31,7 +30,7 @@ const METRIC_HELP = {
   found: ['Found', 'Number of distinct known vulnerabilities found in an individual trial.'],
   runtime: ['Runtime', 'Recorded run duration for an individual trial.']
 };
-const state = { data: null, filters: {}, systems: [], sort: 'recall', direction: -1, page: 1, pageSize: 25, hidden: new Set(), selectedCrs: null };
+const state = { data: null, filters: {}, systems: [], sort: 'recall', direction: -1, page: 1, pageSize: 25, hidden: new Set(), selectedCrs: null, scatterSelection: {crs:null, model:null} };
 
 const esc = value => { const node=document.createElement('span'); node.textContent=String(value ?? ''); return node.innerHTML; };
 const attr = value => esc(value).replaceAll('"','&quot;').replaceAll("'",'&#39;');
@@ -72,7 +71,7 @@ function aggregate(trials) {
       failureRate:ratio(rows.filter(r=>r.trial_status==='failed').length,rows.length), recall:ratio(sum(rows,METRICS.found),sum(rows,METRICS.total)),
       avgKnown:mean(rows,METRICS.found), avgPovs:mean(rows,METRICS.povs), precision:ratio(known,verified),
       avgRuntime:mean(rows,METRICS.runtime), avgBuild:mean(rows,METRICS.build), bestFirst:first.length?Math.min(...first):null,
-      benchmarkCount:new Set(rows.map(r=>r.benchmark_name)).size, harnessCount:new Set(rows.map(r=>r.harness_name)).size,
+      harnessCount:new Set(rows.map(r=>r.harness_name)).size,
       runCount:new Set(rows.map(r=>r.run_id)).size
     };
   });
@@ -154,7 +153,7 @@ function renderSummary(systems,trials) {
     ${summaryCard('◆',metricLabel('recall','Best vulnerability finder'),best?pct(best.recall):'—',best?label(best):'No matching results','cyan')}
     ${summaryCard('◎',metricLabel('precision','Highest PoV precision'),precise?pct(precise.precision):'—',precise?label(precise):'No verified PoVs','green')}
     ${summaryCard('ϟ',metricLabel('bestFirst'),fastest?duration(fastest.bestFirst):'—',fastest?label(fastest):'No timed first CPV','amber')}
-    ${summaryCard('▦',metricLabel('benchmarkCount'),String(new Set(trials.map(r=>r.benchmark_name)).size),`${trials.length} filtered trials`,'blue')}
+    ${summaryCard('▦',metricLabel('totalTrials'),String(trials.length),'Matching evaluation trials','blue')}
   </section>`;
 }
 
@@ -164,17 +163,17 @@ function topCards(systems) {
   return `<section class="leaders"><div class="section-heading"><div><span class="eyebrow">TOP PERFORMERS</span><h2>Leading systems</h2></div><p>Ranked by normalized known-vulnerability recall</p></div><div class="leader-grid">${ranked.map((s,i)=>`
     <button class="leader-card rank-${i+1}" data-system="${attr(s.id)}"><div class="medal">${['1','2','3'][i]}</div><div class="leader-rank">#${i+1}</div>
     <span class="crs-pill">${esc(s.crs)}</span><h3>${esc(s.model)}</h3><strong>${pct(s.recall)}</strong>${metricLabel('recall','Known-vulnerability recall',false)}
-    <div class="leader-meta"><span>${pct(s.precision)}<small>${metricLabel('precision',undefined,false)}</small></span><span>${pct(s.failureRate)}<small>${metricLabel('failureRate',undefined,false)}</small></span><span>${s.benchmarkCount}<small>${metricLabel('benchmarkCount',undefined,false)}</small></span></div></button>`).join('')}</div></section>`;
+    <div class="leader-meta"><span>${pct(s.precision)}<small>${metricLabel('precision',undefined,false)}</small></span><span>${pct(s.failureRate)}<small>${metricLabel('failureRate',undefined,false)}</small></span><span>${s.totalTrials}<small>${metricLabel('totalTrials',undefined,false)}</small></span></div></button>`).join('')}</div></section>`;
 }
 
 const columns=[
   ['rank','#'],['crs','CRS'],['model','Model'],['recall','Vulnerability recall'],['avgKnown','Avg. known vulns'],['avgPovs','Avg. PoVs'],
-  ['precision','PoV precision'],['failureRate','Failure rate'],['bestFirst','Fastest First CPV'],['avgRuntime','Avg. runtime'],['benchmarkCount','Benchmarks'],['runCount','Runs']
+  ['precision','PoV precision'],['failureRate','Failure rate'],['bestFirst','Fastest First CPV'],['avgRuntime','Avg. runtime'],['totalTrials','Trials'],['runCount','Runs']
 ];
 function formatCell(system,key,rank) {
   if(key==='rank') return `<span class="table-rank ${rank<4?'top':''}">${rank}</span>`;
   if(key==='crs') return `<span class="crs-cell"><i class="dot dot-${slug(system.crs)}"></i>${esc(system.crs)}</span>`;
-  if(key==='model') return `<strong>${esc(system.model)}</strong><small class="cell-sub">${system.totalTrials} ${metricLabel('totalTrials','trials')} · ${system.harnessCount} ${metricLabel('harnessCount','harnesses')}</small>`;
+  if(key==='model') return `<strong>${esc(system.model)}</strong><small class="cell-sub">${system.harnessCount} ${metricLabel('harnessCount','harnesses')}</small>`;
   if(['recall','precision','failureRate'].includes(key)) return `<span class="metric-value">${pct(system[key])}</span>${key==='recall'?`<span class="mini-track"><i style="width:${(system[key]??0)*100}%"></i></span>`:''}`;
   if(['bestFirst','avgRuntime'].includes(key)) return duration(system[key]);
   if(['avgKnown','avgPovs'].includes(key)) return decimal(system[key]); return esc(system[key]);
@@ -190,7 +189,7 @@ function leaderboardTable(systems) {
     <footer class="table-footer"><span>Showing ${shown.length?start+1:0}–${Math.min(start+state.pageSize,sorted.length)} of ${sorted.length} systems</span><div><button data-page="prev" ${state.page===1?'disabled':''}>←</button><span>Page ${state.page} of ${pages}</span><button data-page="next" ${state.page===pages?'disabled':''}>→</button></div></footer></div></section>`;
 }
 
-const CRS_SYMBOLS = new Map([['Claude Code','◆'],['OpenCode','■'],['Atlantis','▲'],['Discver','●']]);
+const CRS_SYMBOLS = new Map([['Claude Code','◆'],['Codex','★'],['OpenCode','■'],['Atlantis','▲'],['Discver','●']]);
 const MODEL_FAMILIES = [
   [/^(claude|anthropic)\b/i, 26],
   [/^(gpt|openai|o[1-9])\b/i, 204],
@@ -236,9 +235,15 @@ function legendGroup(kind,entries) {
   return `<div class="legend-group"><strong>${kind}</strong><ul>${entries.map(([marker,name])=>`<li>${marker}${esc(name)}</li>`).join('')}</ul></div>`;
 }
 function scatterLegend(data,{symbols,colors}) {
-  const crs=chartNames(data.map(s=>s.crs)).map(name=>[crsMarker(symbols.get(name)),name]);
-  const models=chartNames(data.map(s=>s.model)).map(name=>[modelSwatch(colors.get(name)),name]);
-  return `<div class="chart-legend">${legendGroup('CRS',crs)}${legendGroup('Models',models)}</div>`;
+  const groups=[
+    ['crs','CRSs',name=>crsMarker(symbols.get(name))],
+    ['model','Models',name=>modelSwatch(colors.get(name))]
+  ];
+  return `<div class="chart-legend scatter-legend">${groups.map(([key,heading,marker])=>{
+    const names=chartNames(data.map(system=>system[key]));
+    if(!names.includes(state.scatterSelection[key]))state.scatterSelection[key]=null;
+    return `<div class="legend-group"><strong>${heading}</strong><ul>${names.map(name=>`<li><button type="button" data-scatter-choice="${key}" value="${attr(name)}" aria-pressed="false" aria-controls="scatter-plot">${marker(name)}<span>${esc(name)}</span></button></li>`).join('')}</ul></div>`;
+  }).join('')}<p class="scatter-selection-message" role="status" hidden>No plotted results for this CRS and model.</p></div>`;
 }
 
 function chartCard(titleText,subtitle,content,wide=false) {
@@ -250,51 +255,100 @@ function barChart(systems,key,encoding) {
   const max=Math.max(...data.map(s=>s[key]),0.0001);
   return `<div class="bars">${data.map(s=>`<div class="bar-row" tabindex="0" data-tip="${attr(`${label(s)}: ${pct(s[key])}`)}"><span>${crsMarker(encoding.symbols.get(s.crs))}${esc(label(s))}</span><div><i style="width:${s[key]/max*100}%;--model-color:${encoding.colors.get(s.model)}"></i></div><strong>${pct(s[key])}</strong></div>`).join('')}</div>`;
 }
-function scatter(systems,encoding) {
-  const data=systems.filter(s=>s.avgRuntime!==null&&s.avgKnown!==null);
-  if(!data.length)return '<div class="chart-empty">No data for this view</div>';
-  const maxX=Math.max(...data.map(s=>s.avgRuntime),1), maxY=Math.max(...data.map(s=>s.avgKnown),1);
-  data.sort((a,b)=>a.avgKnown-b.avgKnown||a.avgRuntime-b.avgRuntime||label(a).localeCompare(label(b)));
-  const points=new Map();
-  for(const system of data) {
-    const x=system.avgRuntime/maxX*100, y=95-system.avgKnown/maxY*90;
-    const key=`${x}/${y}`;
-    if(!points.has(key))points.set(key,{x,y,systems:[]});
-    points.get(key).systems.push(system);
-  }
-  return `<div class="scatter"><span class="axis-y">${metricLabel('avgKnown','Avg. findings')}</span>
-    <div class="plot"><div class="plot-area">${[...points.values()].map(({systems,x,y})=>`
-      <div class="plot-point" style="left:${x}%;top:${y}%"><div class="point-labels">${systems.map(system=>{
-        const detail=attr(`${duration(system.avgRuntime)} · ${decimal(system.avgKnown)} findings`);
-        return `<button type="button" class="point-label" data-system="${attr(system.id)}" data-tip="${detail}">${systems.length>1?crsMarker(encoding.symbols.get(system.crs),encoding.colors.get(system.model)):''}<span>${esc(label(system))}</span></button>`;
-      }).join('')}</div><span class="point" aria-hidden="true">${crsMarker(encoding.symbols.get(systems[0].crs),encoding.colors.get(systems[0].model))}</span></div>`).join('')}</div></div>
-    <span class="axis-x">${metricLabel('avgRuntime','Average runtime →')}</span></div>${scatterLegend(data,encoding)}`;
+function plotTicks(max,steps) {
+  const step=steps.find(value=>value>=max/4)??Math.ceil(max/4);
+  return Array.from({length:Math.ceil(max/step)+1},(_,index)=>index*step);
 }
 
-const scatterObserver = new ResizeObserver(entries=>{
-  for(const {target:area} of entries) {
-    const labels=[...area.querySelectorAll('.point-labels')];
-    labels.forEach(group=>group.style.removeProperty('--label-lift'));
-    const bounds=labels.map(group=>group.getBoundingClientRect());
-    const placed=[];
-    let top=area.getBoundingClientRect().top;
-    bounds.forEach((box,index)=>{
-      let bottom=box.bottom;
-      for(const other of placed) {
-        if(box.left<other.right+4&&box.right>other.left-4&&bottom>other.top-4&&bottom-box.height<other.bottom+4) {
-          bottom=other.top-4;
-        }
-      }
-      const labelTop=bottom-box.height;
-      labels[index].style.setProperty('--label-lift',`${box.bottom-bottom}px`);
-      placed.push({left:box.left,right:box.right,top:labelTop,bottom});
-      // Check the lowest labels first when looking for a free space above a point.
-      placed.sort((a,b)=>b.bottom-a.bottom);
-      top=Math.min(top,labelTop);
-    });
-    area.parentElement.style.paddingTop=`${Math.ceil(area.getBoundingClientRect().top-top)}px`;
+function scatter(systems,encoding) {
+  const data=systems.filter(s=>s.avgRuntime!==null&&s.avgKnown!==null);
+  if(!data.length) {
+    state.scatterSelection={crs:null,model:null};
+    return '<div class="chart-empty">No data for this view</div>';
   }
-});
+  const xTicks=plotTicks(Math.max(...data.map(s=>s.avgRuntime),1),[1,2,5,10,15,30,60,120,300,600,900,1800,3600,7200,14400,28800,43200,86400]);
+  const findingsMax=Math.max(...data.map(s=>s.avgKnown),1);
+  const magnitude=10**Math.floor(Math.log10(findingsMax/4));
+  const yTicks=plotTicks(findingsMax,[1,2,2.5,5,10].map(value=>value*magnitude));
+  const xScale=xTicks.at(-1), yScale=yTicks.at(-1);
+  return `<div class="scatter"><span class="axis-y">${metricLabel('avgKnown','Average known findings per trial')}</span>
+    <div class="plot" id="scatter-plot"><div class="plot-area">
+    <div class="plot-ticks" aria-hidden="true">
+      ${yTicks.map(value=>`<span class="plot-tick-y" style="bottom:${value/yScale*100}%"><span>${decimal(value)}</span></span>`).join('')}
+      ${xTicks.map(value=>`<span class="plot-tick-x" style="left:${value/xScale*100}%"><span>${duration(value)}</span></span>`).join('')}
+    </div>${data.map(system=>{
+      const x=system.avgRuntime/xScale*100, y=(1-system.avgKnown/yScale)*100;
+      const findings=`${decimal(system.avgKnown)} ${system.avgKnown===1?'finding':'findings'}`;
+      const benchmarks=new Set(system.trials.map(trial=>trial.benchmark_name)).size;
+      const coverage=`${system.totalTrials} ${system.totalTrials===1?'trial':'trials'} · ${benchmarks} ${benchmarks===1?'benchmark':'benchmarks'}`;
+      return `<div class="plot-point${y<50?' label-below':''}" data-scatter-crs="${attr(system.crs)}" data-scatter-model="${attr(system.model)}" style="left:${x}%;top:${y}%">
+        <button type="button" class="point-label" data-system="${attr(system.id)}" hidden><strong>${esc(label(system))}</strong><span>${duration(system.avgRuntime)} · ${findings}</span><span>${coverage}</span></button>
+        <button type="button" class="point" aria-label="${attr(label(system))}" aria-pressed="false">${crsMarker(encoding.symbols.get(system.crs),encoding.colors.get(system.model))}</button></div>`;
+    }).join('')}</div></div>
+    <span class="axis-x">${metricLabel('avgRuntime','Average runtime per trial (elapsed time)')}</span></div>${scatterLegend(data,encoding)}
+    <dialog class="scatter-chooser" aria-labelledby="scatter-chooser-title"><h3 id="scatter-chooser-title">Choose a system at this spot</h3><ul></ul><form method="dialog"><button type="submit">Cancel</button></form></dialog>`;
+}
+
+function bindScatter() {
+  const message=app.querySelector('.scatter-selection-message');
+  if(!message)return;
+  const buttons=app.querySelectorAll('[data-scatter-choice]');
+  const points=[...app.querySelectorAll('.plot-point')].map(point=>({
+    point, crs:point.dataset.scatterCrs, model:point.dataset.scatterModel,
+    icon:point.querySelector('.point'), label:point.querySelector('.point-label')
+  }));
+  const selection=state.scatterSelection;
+  const chooser=app.querySelector('.scatter-chooser');
+  const choices=chooser.querySelector('ul');
+  function updateHighlight() {
+    const complete=selection.crs!==null&&selection.model!==null;
+    let matched=false;
+    points.forEach(({point,crs,model,icon,label})=>{
+      const active=complete&&crs===selection.crs&&model===selection.model;
+      point.classList.toggle('highlighted',active);
+      label.hidden=!active;
+      icon.setAttribute('aria-pressed',String(active));
+      if(active)matched=true;
+    });
+    buttons.forEach(button=>button.setAttribute('aria-pressed',String(selection[button.dataset.scatterChoice]===button.value)));
+    message.hidden=!complete||matched;
+  }
+  buttons.forEach(button=>button.onclick=()=>{
+    const key=button.dataset.scatterChoice;
+    selection[key]=selection[key]===button.value?null:button.value;
+    updateHighlight();
+  });
+  function selectPoint(point) {
+    selection.crs=point.crs;
+    selection.model=point.model;
+    updateHighlight();
+  }
+  points.forEach(point=>point.icon.onclick=()=>{
+    const hit=point.icon.getBoundingClientRect();
+    const overlapping=points.filter(({icon})=>{
+      const box=icon.getBoundingClientRect();
+      return hit.left<box.right&&hit.right>box.left&&hit.top<box.bottom&&hit.bottom>box.top;
+    });
+    if(overlapping.length===1){selectPoint(point);return}
+    choices.replaceChildren(...overlapping.map(candidate=>{
+      const item=document.createElement('li');
+      const button=document.createElement('button');
+      button.type='button';
+      button.textContent=candidate.icon.getAttribute('aria-label');
+      button.onclick=()=>{chooser.close();selectPoint(candidate)};
+      item.append(button);
+      return item;
+    }));
+    chooser.showModal();
+  });
+  app.querySelector('#scatter-plot').onclick=event=>{
+    if(event.target.closest('button'))return;
+    selection.crs=null;
+    selection.model=null;
+    updateHighlight();
+  };
+  updateHighlight();
+}
 
 function statusGroups(trials,key) {
   const groups=new Map();
@@ -335,7 +389,7 @@ function analytics(systems,trials,encoding) {
   return `<section class="analytics"><div class="section-heading"><div><span class="eyebrow">ANALYTICS</span><h2>Performance insights</h2></div><p>Metrics reflect the active filters</p></div><div class="charts-grid">
   ${chartCard(metricLabel('recall'),'Normalized across known CPVs · up to 10 systems',barChart(systems,'recall',encoding))}
   ${chartCard(metricLabel('precision'),'Known PoVs / verified non-error PoVs · up to 10 systems',barChart(systems,'precision',encoding))}
-  ${chartCard('Runtime vs. findings','Efficiency across systems',scatter(systems,encoding),true)}
+  ${chartCard('Runtime vs. findings','Select a point, or choose one CRS and one model below.',scatter(systems,encoding),true)}
   <div class="status-charts">
     ${chartCard(metricLabel('status','Trial status by CRS'),'All matching trials across runs · select a CRS to see its models',statusChart(groups,encoding))}
     <article class="chart-card" id="model-status" aria-live="polite">${modelStatusChart(state.selectedCrs,trials,encoding)}</article>
@@ -343,15 +397,21 @@ function analytics(systems,trials,encoding) {
 }
 
 function homePage() {
+  const allTrials=state.data.trials;
+  state.systems=aggregate(allTrials);
+  const encoding=chartEncoding(options('crs'),options('model'));
   const cards=state.data.benchmarks.map(benchmark=>{
-    const trials=state.data.trials.filter(row=>row.benchmark_name===benchmark.id), systems=aggregate(trials).sort(rankCompare), winner=systems[0];
+    const trials=allTrials.filter(row=>row.benchmark_name===benchmark.id), systems=aggregate(trials).sort(rankCompare), winner=systems[0];
     return `<a class="benchmark-card" href="/benchmarks/${encodeURIComponent(benchmark.id)}"><header><div><span>${esc(String(benchmark.language||'—').toUpperCase())}</span><h2>${esc(benchmark.display_name)}</h2><code>${esc(benchmark.id)}</code></div><b>→</b></header><div class="benchmark-facts"><span><strong>${esc(benchmark.unique_cpvs??'—')}</strong> known CPVs</span><span><strong>${esc(benchmark.total_harnesses??benchmark.evaluated_harnesses??'—')}</strong> harnesses</span><span><strong>${trials.length}</strong> trials</span></div>${winner?`<div class="winner"><span>Top performing system</span><div><i class="dot dot-${slug(winner.crs)}"></i><strong>${esc(winner.crs)}</strong><b>${esc(winner.model)}</b></div><footer><strong>${pct(winner.recall)}</strong><span>normalized vulnerability recall</span></footer></div>`:'<div class="winner empty-winner">No evaluated systems</div>'}</a>`;
   }).join('');
-  app.innerHTML=`<section class="home-hero"><span class="eyebrow">CRS SYSTEM EVALUATION</span><h1>Benchmarks</h1><p>The best-performing CRS and model from each evaluated benchmark. Select a benchmark to explore its complete results. <a href="#metric-guide-title">See metric definitions</a>.</p><div class="hero-meta"><span><strong>${state.data.benchmarks.length}</strong> benchmarks</span><i></i><span><strong>${state.data.trials.length}</strong> historical trials</span><i></i><span><strong>${new Set(state.data.trials.map(r=>r.system_id)).size}</strong> systems</span></div></section><section class="benchmark-grid">${cards}</section>${metricGuide()}<footer class="page-footer"><strong>CRS<span>Bench</span></strong><p>Winners use normalized known-vulnerability recall with deterministic tie-breakers.</p></footer>`;
+  app.innerHTML=`<section class="home-hero"><span class="eyebrow">CRS SYSTEM EVALUATION</span><h1>Benchmarks</h1><p>The best-performing CRS and model from each evaluated benchmark. Select a benchmark to explore its complete results. <a href="#metric-guide-title">See metric definitions</a>.</p><div class="hero-meta"><span><strong>${state.data.benchmarks.length}</strong> benchmarks</span><i></i><span><strong>${allTrials.length}</strong> historical trials</span><i></i><span><strong>${state.systems.length}</strong> systems</span></div></section>
+  <section class="analytics"><div class="section-heading"><div><span class="eyebrow">ALL RUNS</span><h2>Performance across benchmarks</h2></div></div>
+  ${chartCard('Runtime vs. findings','Per-trial averages across all runs and benchmarks. Select a point, or choose one CRS and one model below.',scatter(state.systems,encoding))}</section>
+  <section class="benchmark-grid">${cards}</section>${metricGuide()}<footer class="page-footer"><strong>CRS<span>Bench</span></strong><p>Winners use normalized known-vulnerability recall with deterministic tie-breakers.</p></footer>`;
+  bindResults();
 }
 
 function render() {
-  scatterObserver.disconnect();
   tooltip.classList.remove('show');
   const current=route(); renderNavigation(current);
   if(current.page==='home'){homePage();return}
@@ -364,8 +424,6 @@ function render() {
   ${renderSummary(systems,trials)}${topCards(systems)}${leaderboardTable(systems)}${analytics(systems,trials,encoding)}
   <footer class="page-footer"><strong>CRS<span>Bench</span></strong><p>Results are aggregated from framework-run CSV reports. Rankings recalculate with every filter.</p></footer>`;
   bind(trials,encoding);
-  const plotArea=app.querySelector('.plot-area');
-  if(plotArea)scatterObserver.observe(plotArea);
 }
 
 function findingList(system) {
@@ -375,10 +433,11 @@ function findingList(system) {
 }
 function openDrawer(id) {
   const system=state.systems.find(s=>s.id===id); if(!system)return;
+  const showBenchmark=route().page==='home';
   const rows=[...system.trials].sort((a,b)=>String(b.run_id).localeCompare(String(a.run_id))||String(a.benchmark_name).localeCompare(String(b.benchmark_name)));
   drawerRoot.innerHTML=`<div class="scrim" data-close></div><aside class="drawer" aria-modal="true" role="dialog"><header><div><span class="crs-pill">${esc(system.crs)}</span><h2>${esc(system.model)}</h2><p>${esc(system.id)}</p></div><button data-close aria-label="Close details">×</button></header><nav class="drawer-tabs"><button class="active" data-tab="overview">Overview</button><button data-tab="trials">Trials <span>${rows.length}</span></button><button data-tab="findings">CPVs found</button><button data-tab="raw">Raw data</button></nav>
-  <div class="drawer-body"><section data-panel="overview"><div class="drawer-score">${metricLabel('recall','Normalized vulnerability recall')}<strong>${pct(system.recall)}</strong><div><i style="width:${(system.recall??0)*100}%"></i></div></div><div class="drawer-metrics">${[['failureRate',pct(system.failureRate)],['precision',pct(system.precision)],['avgKnown',decimal(system.avgKnown)],['avgPovs',decimal(system.avgPovs)],['bestFirst',duration(system.bestFirst)],['avgRuntime',duration(system.avgRuntime)],['avgBuild',duration(system.avgBuild)],['runCount',system.runCount]].map(([key,value])=>`<div>${metricLabel(key)}<strong>${value}</strong></div>`).join('')}</div><h3>Coverage</h3><div class="coverage-list"><span><strong>${system.benchmarkCount}</strong>${metricLabel('benchmarkCount')}</span><span><strong>${system.harnessCount}</strong>${metricLabel('harnessCount')}</span><span><strong>${system.totalTrials}</strong>${metricLabel('totalTrials')}</span></div></section>
-  <section data-panel="trials" hidden><div class="drawer-table"><table><thead><tr><th>Run / trial</th><th>Benchmark</th><th>Status</th><th>${metricLabel('found')}</th><th>${metricLabel('runtime')}</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.run_id.replace('run-',''))}<small>#${esc(r.trial_number)}</small></td><td>${esc(r.benchmark_name)}<small>${esc(r.harness_name)}</small></td><td><span class="status ${statusClass(r.trial_status)}">${esc(String(r.trial_status).replace('_',' '))}</span></td><td>${esc(r[METRICS.found]??'—')}</td><td>${duration(num(r[METRICS.runtime]))}</td></tr>`).join('')}</tbody></table></div></section>
+  <div class="drawer-body"><section data-panel="overview"><div class="drawer-score">${metricLabel('recall','Normalized vulnerability recall')}<strong>${pct(system.recall)}</strong><div><i style="width:${(system.recall??0)*100}%"></i></div></div><div class="drawer-metrics">${[['failureRate',pct(system.failureRate)],['precision',pct(system.precision)],['avgKnown',decimal(system.avgKnown)],['avgPovs',decimal(system.avgPovs)],['bestFirst',duration(system.bestFirst)],['avgRuntime',duration(system.avgRuntime)],['avgBuild',duration(system.avgBuild)],['runCount',system.runCount]].map(([key,value])=>`<div>${metricLabel(key)}<strong>${value}</strong></div>`).join('')}</div><h3>Coverage</h3><div class="coverage-list"><span><strong>${system.harnessCount}</strong>${metricLabel('harnessCount')}</span><span><strong>${system.totalTrials}</strong>${metricLabel('totalTrials')}</span></div></section>
+  <section data-panel="trials" hidden><div class="drawer-table"><table><thead><tr><th>Run / trial</th>${showBenchmark?'<th>Benchmark</th>':''}<th>Harness</th><th>Status</th><th>${metricLabel('found')}</th><th>${metricLabel('runtime')}</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.run_id.replace('run-',''))}<small>#${esc(r.trial_number)}</small></td>${showBenchmark?`<td>${esc(r.benchmark_name)}</td>`:''}<td>${esc(r.harness_name)}</td><td><span class="status ${statusClass(r.trial_status)}">${esc(String(r.trial_status).replace('_',' '))}</span></td><td>${esc(r[METRICS.found]??'—')}</td><td>${duration(num(r[METRICS.runtime]))}</td></tr>`).join('')}</tbody></table></div></section>
   <section data-panel="findings" hidden>${findingList(system)}</section><section data-panel="raw" hidden><p class="raw-note">All original and derived CSV fields are preserved.</p>${rows.map((r,i)=>`<details><summary>Trial ${esc(r.trial_number)} · ${esc(r.benchmark_name)} <span>${esc(r.run_id)}</span></summary><pre>${esc(JSON.stringify(r,null,2))}</pre></details>`).join('')}</section></div></aside>`;
   document.body.classList.add('drawer-open');
   drawerRoot.querySelectorAll('[data-close]').forEach(el=>el.onclick=closeDrawer);
@@ -421,10 +480,15 @@ async function downloadBenchmarkHtml() {
   button.textContent=original; button.disabled=false;
 }
 
+function bindResults() {
+  app.querySelectorAll('[data-system]').forEach(el=>el.onclick=()=>openDrawer(el.dataset.system));
+  bindScatter();
+  bindTooltips(app);
+}
+
 function bind(trials,encoding) {
   app.querySelectorAll('[data-filter]').forEach(control=>control.addEventListener(control.tagName==='INPUT'?'input':'change',()=>{const search=control.dataset.filter==='search';state.filters[control.dataset.filter]=control.value;state.page=1;saveFilters();render();if(search){const input=app.querySelector('[data-filter="search"]');input.focus();input.setSelectionRange(input.value.length,input.value.length)}}));
   document.querySelector('#clear-filters').onclick=()=>{state.filters={};state.page=1;saveFilters();render()};
-  app.querySelectorAll('[data-system]').forEach(el=>el.onclick=()=>openDrawer(el.dataset.system));
   const crsButtons=app.querySelectorAll('[data-status-crs]'), modelStatus=app.querySelector('#model-status');
   crsButtons.forEach(button=>button.onclick=()=>{
     state.selectedCrs=button.dataset.statusCrs;
@@ -437,7 +501,7 @@ function bind(trials,encoding) {
   const columnsButton=document.querySelector('#columns-button'), popover=document.querySelector('#column-popover'); columnsButton.onclick=e=>{e.stopPropagation();popover.classList.toggle('open')};
   popover.querySelectorAll('[data-column]').forEach(box=>box.onchange=()=>{box.checked?state.hidden.delete(box.dataset.column):state.hidden.add(box.dataset.column);render()});
   document.querySelector('#download-html')?.addEventListener('click',downloadBenchmarkHtml);
-  bindTooltips(app);
+  bindResults();
 }
 function bindTooltips(root) {
   function show(el,x,y) {

@@ -17,8 +17,10 @@ Features:
 - private invitation URL that exchanges the token for an HTTP-only cookie;
 - no database, JavaScript toolchain, or third-party Python package.
 
-The home page shows the winning CRS/model for each evaluated benchmark. Each
-benchmark also has a bookmarkable page at `/benchmarks/<benchmark-id>` where all
+The home page shows the winning CRS/model for each evaluated benchmark and a
+**Runtime vs. findings** plot with per-trial averages for each CRS and model
+across all runs and benchmarks. Each benchmark also has a bookmarkable page at
+`/benchmarks/<benchmark-id>` where all
 cards, rankings, charts, and details are restricted to that benchmark. The top
 navigation uses compact project names while benchmark profiles retain full IDs.
 Benchmark pages provide a **Download HTML** action that embeds the benchmark's
@@ -26,8 +28,13 @@ trial data, styles, and application code in one standalone file. The downloaded
 snapshot can be opened and shared without the server or invitation token; its
 filters, charts, rankings, and detail drawers continue to work offline.
 
-**Runtime vs. findings** uses model-family colors and CRS symbols, with one
-legend and system names above their points. In **Trial status by CRS**, each bar
+**Runtime vs. findings** starts with faded points. Select one entry from each
+legend row (**CRSs** and **Models**) to highlight their point and show its name,
+or select a point directly to choose both legend entries. Axis ticks show
+elapsed time and average known findings. The selected label includes both
+averages and trial and benchmark coverage. Selecting overlapping icons opens a
+list of the systems at that spot.
+Select either entry again to clear the highlight. In **Trial status by CRS**, each bar
 pools matching trials across all runs and models for that CRS.
 Select a CRS to display a second chart grouped by its models. Both charts follow
 the benchmark filters; hover or focus a bar to see counts and percentages.

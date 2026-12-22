@@ -115,6 +115,10 @@ def test_parse_current_crs_and_model_names() -> None:
         "Claude Code",
         "GPT-5.6 Sol",
     )
+    assert parse_crs_name("crs-bug-finding-codex-gpt-5-1") == (
+        "Codex",
+        "GPT-5.1",
+    )
     assert parse_crs_name("atlantis-multilang-wo-concolic-grok-4-7") == (
         "Atlantis",
         "Grok 4.7",
